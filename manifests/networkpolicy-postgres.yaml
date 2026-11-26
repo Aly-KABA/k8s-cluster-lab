@@ -1,0 +1,26 @@
+# NetworkPolicy : seuls les pods de l'API (label app=kpi-api) peuvent joindre
+# PostgreSQL, et uniquement sur le port 5432.
+# Calico, le CNI du cluster, applique cette règle au niveau réseau.
+#
+# Principe du moindre privilège appliqué au réseau : la base de données n'a
+# aucune raison d'être accessible depuis un pod quelconque du cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-allow-api-only
+  namespace: default
+spec:
+  # Pods visés par la politique : ceux de PostgreSQL
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress          # on contrôle uniquement le trafic ENTRANT vers PostgreSQL
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: kpi-api   # seule l'API est autorisée
+      ports:
+        - protocol: TCP
+          port: 5432

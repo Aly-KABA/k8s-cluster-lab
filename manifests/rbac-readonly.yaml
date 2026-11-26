@@ -1,0 +1,41 @@
+# Exemple RBAC : un ServiceAccount avec des droits volontairement restreints
+# (lecture seule sur les pods et services du namespace "default").
+#
+# Cas d'usage réel : un outil de monitoring externe ou un développeur qui a
+# besoin de VOIR l'état du cluster, sans pouvoir modifier ou supprimer quoi
+# que ce soit. C'est le principe du moindre privilège, une bonne pratique
+# de sécurité Kubernetes essentielle en entreprise.
+
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: readonly-sa
+  namespace: default
+
+---
+# Role : définit CE QUI est autorisé (verbes + ressources), limité au namespace "default"
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: readonly-role
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "configmaps"]
+    verbs: ["get", "list", "watch"]   # lecture seule : pas de create/update/delete
+
+---
+# RoleBinding : relie le ServiceAccount au Role (qui a le droit à quoi)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: readonly-binding
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: readonly-sa
+    namespace: default
+roleRef:
+  kind: Role
+  name: readonly-role
+  apiGroup: rbac.authorization.k8s.io
