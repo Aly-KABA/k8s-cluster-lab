@@ -1,0 +1,22 @@
+# Ingress : point d'entrée HTTP unique vers l'API, géré par le contrôleur
+# NGINX Ingress (installé avec Helm, exposé sur le NodePort 30081).
+#
+# Avantage par rapport à un NodePort direct : le routage se décrit avec des
+# règles (chemins, noms d'hôte), au lieu d'ouvrir un port par service.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kpi-api-ingress
+  namespace: default
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kpi-api-service
+                port:
+                  number: 8000
