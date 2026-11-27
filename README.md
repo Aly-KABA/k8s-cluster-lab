@@ -1,28 +1,42 @@
-# K8s Cluster Lab — Cluster Kubernetes from scratch sur AWS
+# K8s Cluster Lab : cluster Kubernetes from scratch sur AWS
 
-Je voulais comprendre Kubernetes en profondeur avant de passer le CKA, donc plutôt que de partir sur un cluster managé (EKS), j'ai tout monté à la main avec `kubeadm` sur 3 instances AWS — control-plane, workers, réseau, tout.
+Je voulais comprendre Kubernetes en profondeur avant de passer le CKA, donc plutôt que de partir sur un cluster managé (EKS), j'ai tout monté à la main avec `kubeadm` sur 3 instances AWS : control-plane, workers, réseau, tout.
 
-Ça part de mon stage chez TELE2 où j'avais déjà touché à l'automatisation et au cloud privé, en beaucoup plus basique. Ici je voulais aller plus loin : un vrai cluster fonctionnel, une appli dessus, et tout le pipeline CI/CD autour.
+Ça part de mon stage chez TELE2 où j'avais déjà touché à l'automatisation et au cloud privé, en beaucoup plus basique. Ici je voulais aller plus loin : un vrai cluster fonctionnel, une application dessus, et autour la CI, le monitoring et la sécurité réseau.
 
 ## État du projet
 
-Je documente ici précisément ce qui fonctionne réellement, testé, versus ce qui est écrit mais pas encore validé, versus ce qui n'est pas commencé. L'objectif : que ce README reflète toujours l'état réel du code, pas des intentions.
+Ce README décrit ce qui a réellement été fait et testé, ce qui n'est pas commencé, et les limites connues. Chaque ligne "fait" renvoie à un guide ou à une capture d'écran.
 
-### Fonctionnel et testé
-- Infrastructure AWS provisionnée avec Terraform (VPC, subnet, security group, 3 EC2)
-- Cluster Kubernetes opérationnel : 1 control-plane + 2 workers, initialisé avec `kubeadm`
-- CNI Calico installé, les 3 nœuds sont `Ready`
-- Capture d'écran de preuve : `screenshots/`
-- Application "API Supervision KPIs Réseau" déployée et testée : PostgreSQL + 2 réplicas FastAPI, endpoints /health, /kpi, /kpi/alerts fonctionnels via NodePort
-- Pipeline CI/CD (GitHub Actions) : validation automatique Terraform + manifests Kubernetes, build et push automatique de l'image Docker vers Docker Hub
-- Monitoring Prometheus/Grafana déployé via Helm (kube-prometheus-stack) : dashboards fonctionnels (ressources cluster, noeuds, pods), voir screenshots/grafana-dashboard.png
+### Fait et testé
 
-###  Pas commencé
-- Playbooks Ansible pour la préparation des nœuds
-- Ingress + NetworkPolicy
-- RBAC et exemple de troubleshooting documenté
-- Documentation MkDocs + GitHub Pages
+| Élément | Détail | Preuve |
+|---|---|---|
+| Infrastructure AWS | Terraform : VPC, subnet public, security group, 3 instances EC2 `t3.small` | `terraform/` |
+| Cluster Kubernetes | `kubeadm` v1.30 : 1 control-plane, 2 workers, CNI Calico, les 3 nœuds `Ready` | `docs/02-init-cluster.md`, `screenshots/cluster-ready.png` |
+| Application | API FastAPI + PostgreSQL : 2 réplicas, probes, ConfigMaps, Secrets, accès par NodePort | `docs/03-deploy-app.md`, `manifests/` |
+| CI GitHub Actions | Validation Terraform (`fmt`, `validate`) et des manifests (`kubeconform`), build et push automatique de l'image Docker | `.github/workflows/` |
+| Monitoring | Prometheus et Grafana via Helm (`kube-prometheus-stack`), dashboards du cluster | `docs/07-monitoring.md`, `screenshots/grafana-dashboard.png` |
+| RBAC | ServiceAccount en lecture seule (pods, services, configmaps), permissions vérifiées avec `kubectl auth can-i` | `docs/04-rbac-troubleshooting.md`, `screenshots/rbac-can-i.png` |
+| Troubleshooting | Panne `ErrImagePull` provoquée, diagnostiquée avec `kubectl describe`, corrigée par rollback | `docs/04-rbac-troubleshooting.md`, `screenshots/troubleshooting-events.png` |
+| NetworkPolicy | Seuls les pods de l'API peuvent joindre PostgreSQL, test avant/après | `docs/05-networkpolicy.md`, `screenshots/networkpolicy-avant-apres.png` |
+| Ingress | NGINX Ingress Controller installé avec Helm, route vers l'API | `docs/06-ingress.md`, `screenshots/ingress.png` |
 
+### Pas commencé
+
+- Playbooks Ansible pour la préparation des nœuds (aujourd'hui faite par `scripts/node-setup.sh`)
+- Documentation MkDocs publiée sur GitHub Pages
+- Mise à jour de version du cluster (`kubeadm upgrade`)
+
+### Limites connues
+
+- Le déploiement sur le cluster est manuel (`kubectl apply`) : la CI valide et construit l'image, elle ne déploie pas.
+- Les manifests référencent l'image `v1`, poussée à la main. La CI publie les tags `latest` et le hash du commit.
+- PostgreSQL utilise un volume `emptyDir` : les données sont perdues si le pod est recréé. Pas de PersistentVolume.
+- Les Secrets sont en base64 simple, sans chiffrement ni coffre-fort.
+- Un seul control-plane (pas de haute disponibilité), pas de TLS sur l'Ingress.
+- L'API n'expose pas de métriques personnalisées : Prometheus supervise le cluster, pas l'application.
+- Cluster de lab : il est détruit entre les sessions de travail.
 
 ## Architecture
 
@@ -44,57 +58,100 @@ Je documente ici précisément ce qui fonctionne réellement, testé, versus ce 
      Cluster Kubernetes monté avec kubeadm
 ```
 
+Chemin d'une requête : Ingress NGINX (NodePort 30081) vers `kpi-api-service`, puis l'un des 2 pods de l'API, puis `postgres-service`, accessible uniquement depuis l'API grâce à la NetworkPolicy.
+
 ## Stack technique
 
 | Catégorie | Technologie | Statut |
 |---|---|---|
-| Cloud | AWS (EC2, VPC) | ✅ |
-| IaC | Terraform | ✅ |
-| Orchestration | Kubernetes (kubeadm) | ✅ |
-| CNI | Calico | ✅ |
-| Conteneurisation | Docker | 🔧 |
-| Base de données | PostgreSQL | 🔧 |
-| Configuration | Ansible | ⏳ |
-| CI/CD | GitHub Actions | ✅ |
-| Ingress | NGINX Ingress Controller | ⏳ |
-| Monitoring | Prometheus + Grafana (Helm) | ✅  |
-| Documentation | MkDocs + GitHub Pages | ⏳ |
+| Cloud | AWS (EC2, VPC) | Fait |
+| IaC | Terraform | Fait |
+| Orchestration | Kubernetes (kubeadm) | Fait |
+| CNI | Calico | Fait |
+| Conteneurs | Docker | Fait |
+| Base de données | PostgreSQL | Fait |
+| CI | GitHub Actions | Fait |
+| Ingress | NGINX Ingress Controller (Helm) | Fait |
+| Monitoring | Prometheus + Grafana (Helm) | Fait |
+| Sécurité | RBAC, NetworkPolicy | Fait |
+| Configuration | Ansible | Pas commencé |
+| Documentation | MkDocs + GitHub Pages | Pas commencé |
 
 ## Structure du repo
+
 ```
-├── terraform/ # Provisioning des 3 EC2 (fonctionnel)
-├── scripts/ # Script de préparation des nœuds kubeadm (fonctionnel)
-├── app/ # Code API KPI + Dockerfile (écrit, pas déployé)
-├── manifests/ # Manifests Kubernetes de l'app (écrits, pas appliqués)
-├── docs/ # Guides d'installation détaillés
-├── screenshots/ # Captures d'écran du cluster fonctionnel
-├── ansible/ # Vide pour l'instant
-└── diagrams/ # Vide pour l'instant
+├── terraform/         # Provisioning des 3 EC2, du VPC et du security group
+├── scripts/           # Préparation des nœuds pour kubeadm
+├── app/               # API FastAPI + Dockerfile
+├── manifests/         # Manifests Kubernetes : application, RBAC, NetworkPolicy, Ingress
+├── docs/              # Guides pas à pas, dans l'ordre de réalisation
+├── screenshots/       # Captures d'écran des tests
+└── .github/workflows/ # CI GitHub Actions
 ```
 
 ## Utilisation
 
-### Provisionner les 3 machines
+### 1. Provisionner les 3 machines
 
 ```bash
 cd terraform
 cp terraform.tfvars.example terraform.tfvars
-# Édite terraform.tfvars avec ta Key Pair et ton IP publique
+# Renseigner key_pair_name (une Key Pair EC2 existante) et my_ip_cidr (ton IP publique en /32)
 
 terraform init
 terraform plan
 terraform apply
 ```
-### Initialiser le cluster
 
-Suis le guide détaillé : `docs/02-init-cluster.md`
+L'accès SSH et l'API Kubernetes ne sont autorisés que depuis `my_ip_cidr`. Si ton IP change, mets le fichier à jour et relance `terraform apply`.
 
-Toujours détruire l'infra après une session de travail pour ne pas consommer de budget inutilement :
+### 2. Monter le cluster, déployer, superviser, sécuriser
+
+Les guides suivent l'ordre de réalisation :
+
+1. `docs/02-init-cluster.md` : `kubeadm init`, Calico, jonction des workers
+2. `docs/03-deploy-app.md` : image Docker et manifests de l'application
+3. `docs/04-rbac-troubleshooting.md` : RBAC et exercice de panne
+4. `docs/05-networkpolicy.md` : isolation de PostgreSQL
+5. `docs/06-ingress.md` : Ingress NGINX
+6. `docs/07-monitoring.md` : Prometheus et Grafana
+
+### 3. Détruire l'infrastructure
+
+Toujours détruire l'infrastructure après une session de travail pour ne pas consommer de crédits inutilement :
+
 ```bash
+cd terraform
 terraform destroy
 ```
 
+## Captures
+
+**Cluster, 3 nœuds Ready**
+
+![Cluster](screenshots/cluster-ready.png)
+
+**Dashboard Grafana**
+
+![Grafana](screenshots/grafana-dashboard.png)
+
+**RBAC : permissions du ServiceAccount en lecture seule**
+
+![RBAC](screenshots/rbac-can-i.png)
+
+**Troubleshooting : diagnostic de l'ErrImagePull et rollback**
+
+![Troubleshooting](screenshots/troubleshooting-events.png)
+
+**NetworkPolicy : accès à PostgreSQL avant et après**
+
+![NetworkPolicy](screenshots/networkpolicy-avant-apres.png)
+
+**Ingress NGINX**
+
+![Ingress](screenshots/ingress.png)
+
 ## Auteur
 
-Aly Kaba — Ingénieur DevOps/Cloud & Réseaux
+Aly Kaba, Ingénieur DevOps / Cloud & Réseaux
 [LinkedIn](https://www.linkedin.com/in/aly-kaba-/) · kaba4380@gmail.com
